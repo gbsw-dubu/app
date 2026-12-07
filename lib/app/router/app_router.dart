@@ -17,7 +17,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoute.home,
         path: '/',
-        builder: (context, state) => const HomeScreen(),
+        builder: (context, state) => HomeScreen(
+          onContinue: (context, link) async {
+            await context.pushNamed<void>(
+              AppRoute.playlistConfirmation,
+              extra: link,
+            );
+          },
+        ),
         routes: [
           GoRoute(
             name: AppRoute.playlistConfirmation,
