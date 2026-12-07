@@ -17,6 +17,7 @@ dubu는 유튜브 음악 모음 영상 URL을 Spotify 플레이리스트로 변�
 - YouTube 영상·댓글 분석, 곡 순서 추출, Spotify 매칭과 플레이리스트 생성은 백엔드가 담당한다. Flutter는 확인 화면의 YouTube oEmbed 미리보기만 직접 조회한다. Flutter에서 YouTube Data API 또는 Spotify API를 호출하지 않는다. 결과 링크 실행은 `url_launcher`를 사용한다.
 - 백엔드 명세에서 확인한 엔드포인트, 인증 방식, 응답 필드와 상태 값만 구현한다. 개발 중 테스트에는 provider override 또는 가짜 응답을 사용한다.
 - API Base URL은 `API_BASE_URL`로 전달한다. API Key, Secret, Token 등 민감한 값은 소스, Git 및 앱 빌드 설정에 저장하지 않는다.
+- 앱에서 표시하는 오류와 안내는 관련 요소 옆이나 화면의 여백에 텍스트로 표시하고, 문구가 나타나도 기존 요소의 위치와 크기를 유지한다. 동작 결과 안내는 3초 동안 표시한다. 화면은 안전 영역과 가용 공간을 기준으로 배치하고, 화면이 작거나 글자가 크면 스크롤로 모든 동작에 접근할 수 있게 한다.
 - 화면 이동은 GoRouter, 전역 색상과 타이포그래피는 `lib/app/theme/`에서 관리한다. 여러 화면에서 사용하는 UI만 공통 위젯으로 추출한다.
 - Dart 파일은 `snake_case`, 클래스는 `PascalCase`로 작성한다. 필요한 파일과 패키지만 추가하고, 설치 전 Flutter·Dart SDK 호환성을 확인한다.
 - 기존 Android 설정과 Git 연결을 유지한다. 네이티브 Kotlin 추가와 commit·push는 요청 범위에 포함될 때 진행한다.

@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:dubu/app/app.dart';
 import 'package:dubu/app/router/app_router.dart';
+import 'package:dubu/features/playlist/models/playlist_conversion_result.dart';
+import 'package:dubu/features/playlist/providers/playlist_conversion_result_provider.dart';
 import 'package:dubu/features/playlist/providers/youtube_video_preview_provider.dart';
 import 'package:dubu/features/playlist/screens/playlist_confirmation_screen.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +29,7 @@ void main() {
     const stages = {
       AppRoute.playlistConfirmation: 'YouTube 영상 링크를 복사해 주세요.',
       AppRoute.playlistProgress: '변환 대기 중',
-      AppRoute.playlistResult: '변환 결과',
+      AppRoute.playlistResult: '표시할 변환 결과가 없어요.',
     };
 
     for (final stage in stages.entries) {
@@ -47,7 +49,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text(_convert), findsOneWidget);
-    expect(find.text('변환 결과'), findsNothing);
+    expect(find.text('표시할 변환 결과가 없어요.'), findsNothing);
   });
 
   testWidgets('Home matches the mascot and button bounds in the design frame', (
@@ -155,6 +157,118 @@ void main() {
         codec.dispose();
       }
     });
+  });
+
+  testWidgets('A conversion result opens the playlist and back returns home', (
+    tester,
+  ) async {
+    final pending = Completer<PlaylistConversionResult>();
+    final url = Uri.parse('https://youtu.be/abc_def-123');
+    _mockClipboard(tester, () => url.toString());
+    await _openApp(
+      tester,
+      conversionResult: (videoUrl) {
+        expect(videoUrl, url);
+        return pending.future;
+      },
+    );
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('변환 대기 중'), findsOneWidget);
+
+    pending.complete(
+      PlaylistConversionResult(
+        title: '변환된 플레이리스트',
+        spotifyUrl: Uri.parse('https://open.spotify.com/playlist/abc123'),
+        tracks: const [
+          PlaylistTrack(title: '첫 곡', artist: '첫 아티스트'),
+          PlaylistTrack(title: '두 번째 곡', artist: '두 번째 아티스트'),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('변환된 플레이리스트'), findsOneWidget);
+    expect(find.text('2곡'), findsOneWidget);
+    expect(find.text('첫 아티스트'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('첫 곡')).dy,
+      lessThan(tester.getTopLeft(find.text('두 번째 곡')).dy),
+    );
+    final spotify = find.widgetWithText(FilledButton, 'Spotify로 바로가기');
+    expect(tester.widget<FilledButton>(spotify).onPressed, isNotNull);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text(_convert), findsOneWidget);
+    expect(find.text('변환 대기 중'), findsNothing);
+  });
+
+  testWidgets('Debug preview shows sample tracks without a Spotify link', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _openApp(tester);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(DubuApp)),
+    ).read(appRouterProvider);
+    router.goNamed(AppRoute.playlistProgress);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '결과 화면 테스트'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('플레이리스트 미리보기'), findsOneWidget);
+    expect(find.text('10곡'), findsOneWidget);
+    final cover = find.ancestor(
+      of: find.byIcon(Icons.library_music_outlined),
+      matching: find.byType(AspectRatio),
+    );
+    final coverSize = tester.getSize(cover);
+    expect(coverSize.width, closeTo(240, 0.01));
+    expect(coverSize.height, closeTo(240, 0.01));
+    expect(tester.getCenter(cover).dx, closeTo(201, 0.01));
+    expect(tester.getTopLeft(find.byType(BackButton)).dx, 0);
+    expect(
+      tester.getRect(find.byType(BackButton)).overlaps(tester.getRect(cover)),
+      isFalse,
+    );
+    final spotify = find.widgetWithText(FilledButton, 'Spotify로 바로가기');
+    expect(tester.widget<FilledButton>(spotify).onPressed, isNotNull);
+    expect(tester.getSize(spotify).width, closeTo(340, 0.01));
+    expect(tester.getSize(spotify).height, closeTo(55, 0.01));
+    expect(
+      tester.getTopLeft(spotify).dy,
+      greaterThan(tester.getBottomLeft(cover).dy),
+    );
+    final lastTrack = find.text('내일의 노래');
+    await tester.scrollUntilVisible(lastTrack, 200);
+    expect(lastTrack.hitTestable(), findsOneWidget);
+    final notice = find.text('열 수 있는 Spotify 플레이리스트 링크가 없어요.').hitTestable();
+    final list = find.byType(CustomScrollView);
+    final beforeButton = tester.getRect(spotify);
+    final beforeList = tester.getRect(list);
+    expect(notice, findsNothing);
+
+    await tester.tap(spotify);
+    await tester.pump();
+    expect(notice, findsOneWidget);
+    expect(tester.getTopLeft(notice).dy, greaterThan(beforeButton.bottom));
+    expect(tester.getRect(spotify), beforeButton);
+    expect(tester.getRect(list), beforeList);
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(spotify);
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(notice, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(notice, findsNothing);
+    expect(tester.getRect(spotify), beforeButton);
+    expect(tester.getRect(list), beforeList);
   });
 
   testWidgets('Confirmation slides and fades in and reverses on cancel', (
@@ -453,6 +567,56 @@ void main() {
     expect(find.text('제목을 불러올 수 없습니다.'), findsNothing);
   });
 
+  for (final (size, textScale) in [
+    (const Size(320, 568), 1.0),
+    (const Size(740, 320), 2.0),
+    (const Size(1024, 768), 1.0),
+  ]) {
+    testWidgets(
+      'Playlist flow fits ${size.width} × ${size.height} at ${textScale}x text',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        tester.view.padding = const FakeViewPadding(
+          left: 20,
+          top: 16,
+          bottom: 12,
+        );
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        _mockClipboard(tester, () => 'https://youtu.be/abc_def-123');
+        await _openApp(
+          tester,
+          preview: (_) async => const YouTubeVideoPreview(title: '플레이리스트 이름'),
+        );
+
+        Future<void> tapButton(String label) async {
+          final button = find.widgetWithText(FilledButton, label);
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          expect(button.hitTestable(), findsOneWidget);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+
+        await tapButton(_convert);
+        await tapButton('확인');
+        await tapButton('결과 화면 테스트');
+        final spotify = find.widgetWithText(FilledButton, 'Spotify로 바로가기');
+        await tester.scrollUntilVisible(spotify, 160);
+        expect(spotify.hitTestable(), findsOneWidget);
+        expect(tester.getRect(spotify).left, greaterThanOrEqualTo(20));
+        expect(tester.getRect(spotify).right, lessThanOrEqualTo(size.width));
+        expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('Clipboard guidance appears below the button and allows retry', (
     tester,
   ) async {
@@ -461,11 +625,12 @@ void main() {
     await _openApp(tester);
 
     final button = find.widgetWithText(FilledButton, _convert);
-    final guidance = find.text('YouTube 영상 링크를 복사해 주세요.');
+    final guidance = find.text('YouTube 영상 링크를 복사해 주세요.').hitTestable();
+    final buttonBounds = tester.getRect(button);
     expect(guidance, findsNothing);
 
     await tester.tap(button);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(guidance, findsOneWidget);
     expect(
       tester.getTopLeft(guidance).dy,
@@ -473,6 +638,12 @@ void main() {
     );
     expect(find.byType(SnackBar), findsNothing);
     expect(find.text('이 플레이리스트가 맞나요?'), findsNothing);
+    expect(tester.getRect(button), buttonBounds);
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(guidance, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(guidance, findsNothing);
+    expect(tester.getRect(button), buttonBounds);
 
     clipboardText = 'https://youtube.com.example.com/watch?v=abc_def-123';
     await tester.tap(button);
@@ -511,6 +682,7 @@ Future<void> _openApp(
   WidgetTester tester, {
   bool disableAnimations = true,
   Future<YouTubeVideoPreview> Function(String videoId)? preview,
+  Future<PlaylistConversionResult?> Function(Uri videoUrl)? conversionResult,
 }) async {
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       FakeAccessibilityFeatures(disableAnimations: disableAnimations);
@@ -519,6 +691,10 @@ Future<void> _openApp(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (conversionResult != null)
+          playlistConversionResultProvider.overrideWith(
+            (ref, videoUrl) => conversionResult(videoUrl),
+          ),
         youtubeVideoPreviewProvider.overrideWith(
           (ref, videoId) =>
               preview?.call(videoId) ??

@@ -35,11 +35,14 @@ lib/
 └── features/
     ├── home/screens/home_screen.dart
     └── playlist/
-        ├── providers/youtube_video_preview_provider.dart
+        ├── models/playlist_conversion_result.dart
+        ├── providers/
+        │   ├── playlist_conversion_result_provider.dart
+        │   └── youtube_video_preview_provider.dart
         └── screens/
             ├── playlist_confirmation_screen.dart
             ├── playlist_progress_screen.dart
-            └── playlist_stage_screen.dart
+            └── playlist_result_screen.dart
 assets/                  기존 HTML 마스코트 시안 3개
 test/                    시작·라우팅 및 Dio 설정 검사
 docs/                    프로젝트 및 아키텍처 문서
@@ -58,7 +61,7 @@ docs/                    프로젝트 및 아키텍처 문서
 | `/playlist/progress` | 마스코트, 진행률과 상태 문구 |
 | `/playlist/result` | 커버, 제목, 곡·가수 목록, Spotify 열기 |
 
-변환 버튼을 누르면 홈 화면이 현재 클립보드의 YouTube URL을 검증한다. 유효한 링크가 있으면 확인 화면으로 이동하고, 링크가 없거나 유효하지 않으면 버튼 바로 아래에 안내 문구를 표시한다. 확인 화면의 취소 버튼은 홈으로 돌아가고, 확인 버튼은 같은 URL을 가지고 진행 경로로 이동한다. 진행 화면은 서버 연동 전까지 대기 상태와 진행률 막대를 표시한다. 결과 화면은 라우팅 확인용이다. 변환이 완료되면 결과 경로로 이동해 뒤로가기 스택에는 메인 화면만 남긴다. 실제 연동 시 작업 상태가 없는 접근 처리, 중복 요청 방지, 취소 및 재시도 동작을 추가한다.
+변환 버튼을 누르면 홈 화면이 현재 클립보드의 YouTube URL을 검증한다. 유효한 링크가 있으면 확인 화면으로 이동하고, 링크가 없거나 유효하지 않으면 버튼 바로 아래에 안내 문구를 표시한다. 확인 화면의 취소 버튼은 홈으로 돌아가고, 확인 버튼은 같은 URL을 가지고 진행 경로로 이동한다. 진행 화면은 서버 연동 전까지 대기 상태와 진행률 막대를 표시한다. 진행 화면에서 완료 데이터를 받으면 결과 경로로 이동한다. 결과 화면은 표지, 제목, 곡 목록 및 Spotify 링크를 표시하며 뒤로가기는 메인 화면으로 돌아간다. 서버 연동 전에는 디버그 빌드의 결과 화면 테스트 버튼으로 예시 데이터를 확인할 수 있다. 실제 연동 시 작업 상태가 없는 접근 처리, 중복 요청 방지, 취소 및 재시도 동작을 추가한다.
 
 확인 화면은 YouTube oEmbed를 직접 호출해 원본 영상 제목과 썸네일을 표시한다. 요청에는 영상 ID만 담은 표준 YouTube 주소를 사용한다. 조회 실패 시 기본 표지와 복사한 링크를 표시하고 확인·취소는 계속 사용할 수 있다. 변환 데이터는 백엔드에 요청한다. 백엔드는 영상·댓글 분석, 곡 순서 추출, Spotify 매칭·플레이리스트 생성과 진행 상태 반환을 담당한다.
 

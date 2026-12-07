@@ -30,6 +30,12 @@ abstract final class AppTheme {
     fontWeight: FontWeight.w700,
     height: 1.2,
   );
+  static const playlistArtworkBackground = Color(0xFF282828);
+  static const playlistTrackTitle = TextStyle(
+    color: Colors.white,
+    fontSize: 16,
+    fontWeight: FontWeight.w500,
+  );
   static const playlistSource = TextStyle(color: Colors.white70, fontSize: 14);
   static const playlistQuestion = TextStyle(
     color: Colors.white,

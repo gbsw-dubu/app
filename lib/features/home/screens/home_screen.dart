@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +6,9 @@ import 'package:flutter/services.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/youtube_link.dart';
+import '../../../shared/widgets/adaptive_page.dart';
+import '../../../shared/widgets/inline_notice.dart';
+import '../../../shared/widgets/spotify_button.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.onContinue});
@@ -18,15 +20,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _designWidth = 402.0;
-  static const _designHeight = 874.0;
-  static const _mascotSize = 240.0;
+  static const _missingLink = 'YouTube 영상 링크를 복사해 주세요.';
+  static const _clipboardError = '링크를 읽지 못했어요. 다시 시도해 주세요.';
   static const _youtubeMotion = AssetImage('assets/home/dubu_youtube.webp');
   static const _youtubeDuration = Duration(milliseconds: 4400);
   static const _clipboardChannel = MethodChannel('dubu/clipboard');
 
   late final AppLifecycleListener _lifecycle;
-  String? _clipboardMessage;
+  final _notice = InlineNoticeController();
   Object? _lastCopiedLink;
   Object? _youtubePlayback;
   Timer? _youtubeTimer;
@@ -83,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_usesIosClipboard) _clipboardChannel.setMethodCallHandler(null);
     _clipboardRetry?.cancel();
     _youtubeTimer?.cancel();
+    _notice.dispose();
     super.dispose();
   }
 
@@ -191,22 +193,18 @@ class _HomeScreenState extends State<HomeScreen> {
       try {
         clipboard = await Clipboard.getData(Clipboard.kTextPlain);
       } on PlatformException {
-        if (mounted) {
-          setState(() => _clipboardMessage = '링크를 읽지 못했어요. 다시 시도해 주세요.');
-        }
+        if (mounted) _notice.show(_clipboardError);
         return;
       }
 
       if (!mounted) return;
       final link = parseYouTubeVideoLink(clipboard?.text ?? '');
       if (link == null) {
-        setState(() => _clipboardMessage = 'YouTube 영상 링크를 복사해 주세요.');
+        _notice.show(_missingLink);
         return;
       }
 
-      if (_clipboardMessage != null) {
-        setState(() => _clipboardMessage = null);
-      }
+      _notice.clear();
       widget.onContinue(context, link);
     } finally {
       _continuing = false;
@@ -215,99 +213,38 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final safeArea = MediaQuery.paddingOf(context);
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: AppTheme.screenBackground,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = math.min(
-              _designWidth,
-              constraints.maxWidth - safeArea.horizontal,
-            );
-            final scale = width / _designWidth;
-            final top = math.max(
-              safeArea.top + 16,
-              constraints.maxHeight * 177 / _designHeight,
-            );
-            final gap = math.max(
-              24.0,
-              constraints.maxHeight * 118 / _designHeight,
-            );
-            final buttonWidth = 340 * scale;
 
-            return SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                safeArea.left,
-                top,
-                safeArea.right,
-                safeArea.bottom + 24,
-              ),
-              child: Center(
-                child: Column(
-                  children: [
-                    _mascot(_mascotSize * scale, reducedMotion),
-                    SizedBox(height: gap),
-                    SizedBox(
-                      width: buttonWidth,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 55),
-                          padding: const EdgeInsets.only(left: 16, right: 44),
-                          backgroundColor: AppTheme.spotifyGreen,
-                          foregroundColor: Colors.black,
-                          textStyle: AppTheme.spotifyButtonLabel,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                        ),
-                        onPressed: _continue,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Image.asset(
-                                'assets/home/spotify_mark.png',
-                                width: 25,
-                                height: 25,
-                                excludeFromSemantics: true,
-                              ),
-                              const SizedBox(width: 8),
-                              const Flexible(
-                                child: Text(
-                                  'Spotify로 변환하기',
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_clipboardMessage case final message?)
-                      SizedBox(
-                        width: buttonWidth,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              message,
-                              style: const TextStyle(color: Colors.white),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+    return AdaptivePage(
+      builder: (context, layout) => SingleChildScrollView(
+        padding: EdgeInsets.only(top: layout.topSpacing(177), bottom: 24),
+        child: Center(
+          child: SizedBox(
+            width: layout.contentWidth,
+            child: Column(
+              children: [
+                _mascot(layout.artworkSize, reducedMotion),
+                SizedBox(
+                  height: layout.short
+                      ? 24
+                      : layout.verticalSpacing(118, minimum: 24),
                 ),
-              ),
-            );
-          },
+                SizedBox(
+                  width: double.infinity,
+                  child: SpotifyButton(
+                    label: 'Spotify로 변환하기',
+                    onPressed: _continue,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InlineNotice(
+                  controller: _notice,
+                  messages: const [_missingLink, _clipboardError],
+                  style: AppTheme.playlistSource.copyWith(color: Colors.white),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
