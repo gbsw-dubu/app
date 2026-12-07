@@ -1,30 +1,35 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:dubu/app/app.dart';
+import 'package:dubu/app/router/app_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dubu/main.dart';
-
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('The app starts at home and resolves all playlist routes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: DubuApp()));
+    await tester.pumpAndSettle();
+    expect(find.text('dubu'), findsOneWidget);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DubuApp)),
+    );
+    final router = container.read(appRouterProvider);
+    const stages = {
+      AppRoute.playlistConfirmation: '플레이리스트 확인',
+      AppRoute.playlistProgress: '변환 진행',
+      AppRoute.playlistResult: '변환 결과',
+    };
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    for (final stage in stages.entries) {
+      router.goNamed(stage.key);
+      await tester.pumpAndSettle();
+      expect(find.text(stage.value), findsOneWidget);
+    }
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('dubu'), findsOneWidget);
+    expect(find.text('변환 결과'), findsNothing);
   });
 }

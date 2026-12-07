@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>캐릭터가 유튜브 로고를 보는 모션</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      display: grid;
+      place-items: center;
+      box-sizing: border-box;
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      padding: 16px;
+      background: #050505;
+      font: 1rem system-ui, sans-serif;
+    }
+    main {
+      position: relative;
+      width: min(100%, 740px, calc(100vh - 32px));
+      width: min(100%, 740px, calc(100dvh - 32px));
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+    }
+    button {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      display: grid;
+      width: 44px;
+      height: 44px;
+      place-items: center;
+      padding: 0;
+      border: 1px solid #444;
+      border-radius: 50%;
+      background: #181818;
+      color: #eaeaea;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { background: #282828; }
+    button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+    .icon { position: relative; width: 12px; height: 14px; }
+    [data-playing="true"] .icon {
+      box-sizing: border-box;
+      border-inline: 4px solid currentColor;
+    }
+    [data-playing="false"] .icon {
+      box-sizing: border-box;
+      margin-left: 3px;
+      border-block: 7px solid transparent;
+      border-left: 11px solid currentColor;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="character" width="640" height="640" role="img" aria-label="머리 위에 나타난 유튜브 로고를 올려다보는 아이보리 큐브 캐릭터">
+      브라우저에서 Canvas를 지원하면 캐릭터 애니메이션을 볼 수 있습니다.
+    </canvas>
+    <button id="play-toggle" type="button" aria-label="일시 정지" title="일시 정지" data-playing="true">
+      <span class="icon" aria-hidden="true"></span>
+    </button>
+  </main>
+  <script>
+    // Draw the character and logo directly on the canvas.
+    const keys = {"duration":4.4,"outline":[99.997,100.243,101.038,102.388,104.332,106.784,109.436,111.69,113.027,112.464,110.005,106.259,102.141,98.345,95.181,92.69,90.866,89.744,89.193,89.179,89.625,90.505,91.899,93.742,95.865,97.955,99.665,100.861,101.753,102.72,103.958,105.314,106.063,105.569,103.917,101.69,99.476,97.602,96.221,95.381,95.102,95.399,96.289,97.796,99.951,102.766,106.169,109.917,113.416,115.642,115.794,113.901,110.491,106.53,102.769,99.571,97.045,95.192,93.949,93.252,93.109,93.504,94.459,95.938,97.857,100.073,102.513,105.26,108.395,111.796,114.911,116.772,116.644,114.536,111.462,108.193,105.289,102.982,101.323,100.346],"lighting":[218.945,-3.955,57.507,113.454,4.169,0.332,14.485,19.713,42.61,10.062,5.879],"eyes":[[159.196,158.721,15.3,43.325,0.015],[217.5,155.009,14.3,43.3,0.015]]};
+    const duration = keys.duration;
+    const sceneSize = 320;
+    const canvas = document.getElementById('character');
+    const context = canvas.getContext('2d');
+    const toggle = document.getElementById('play-toggle');
+    const shade = document.createElement('canvas');
+    shade.width = sceneSize;
+    shade.height = sceneSize;
+    const shadeContext = shade.getContext('2d');
+    const surface = shadeContext.createImageData(sceneSize, sceneSize);
+
+    const directions = keys.outline.map((_, i, points) => {
+      const angle = i * Math.PI * 2 / points.length;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    const upperEdge = new Float32Array(sceneSize);
+    const lowerEdge = new Float32Array(sceneSize);
+    const leftEdge = new Float32Array(sceneSize);
+    const rightEdge = new Float32Array(sceneSize);
+
+    function outline(points) {
+      const path = new Path2D();
+      path.moveTo(...points[0]);
+      const at = i => points[(i + points.length) % points.length];
+      for (let i = 0; i < points.length; i++) {
+        const before = at(i - 1);
+        const from = at(i);
+        const to = at(i + 1);
+        const after = at(i + 2);
+        path.bezierCurveTo(
+          from[0] + (to[0] - before[0]) / 6,
+          from[1] + (to[1] - before[1]) / 6,
+          to[0] - (after[0] - from[0]) / 6,
+          to[1] - (after[1] - from[1]) / 6,
+          to[0], to[1]
+        );
+      }
+      path.closePath();
+      return path;
+    }
+
+    function recordBoundary(a, b, lower, upper, axis) {
+      const other = 1 - axis;
+      const low = Math.ceil(Math.min(a[axis], b[axis]));
+      const high = Math.floor(Math.max(a[axis], b[axis]));
+      const span = b[axis] - a[axis];
+      if (span === 0) return;
+      const slope = (b[other] - a[other]) / span;
+      for (let position = low; position <= high; position++) {
+        const value = a[other] + (position - a[axis]) * slope;
+        lower[position] = Math.min(lower[position], value);
+        upper[position] = Math.max(upper[position], value);
+      }
+    }
+
+    function validRange(values) {
+      const first = values.findIndex(Number.isFinite);
+      const last = values.findLastIndex(Number.isFinite);
+      return [first, last];
+    }
+
+    function lightSurface(points, lighting) {
+      upperEdge.fill(Infinity);
+      lowerEdge.fill(-Infinity);
+      leftEdge.fill(Infinity);
+      rightEdge.fill(-Infinity);
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i];
+        const b = points[(i + 1) % points.length];
+        recordBoundary(a, b, upperEdge, lowerEdge, 0);
+        recordBoundary(a, b, leftEdge, rightEdge, 1);
+      }
+
+      const [base, vertical, side, seam, spread, slant, highlight,
+             topWidth, underside, bottomWidth, rim] = lighting;
+      const data = surface.data;
+      data.fill(0);
+      const [firstRow, lastRow] = validRange(leftEdge);
+      const [firstColumn, lastColumn] = validRange(upperEdge);
+      for (let y = firstRow - 3; y <= lastRow + 3; y++) {
+        const row = Math.min(lastRow, Math.max(firstRow, y));
+        const left = Math.max(firstColumn - 3, Math.floor(leftEdge[row] - 5));
+        const right = Math.min(lastColumn + 3, Math.ceil(rightEdge[row] + 5));
+        const level = (y - 160) / 92;
+        const seamAtRow = seam + slant * level;
+        const rimLight = rim * Math.max(0, Math.min(1, 1.12 - level));
+        for (let x = left; x <= right; x++) {
+          const pixel = (y * sceneSize + x) * 4;
+          const column = Math.min(lastColumn, Math.max(firstColumn, x));
+          const fromTop = Math.max(0, y - upperEdge[column]) / topWidth;
+          const fromBottom = Math.max(0, lowerEdge[column] - y) / bottomWidth;
+          const topLight = Math.exp(-fromTop * fromTop);
+          const bottomShade = Math.exp(-fromBottom * fromBottom);
+          const sideShade = side / (1 + Math.exp((x - seamAtRow) / spread));
+          const bounce = rimLight * Math.exp(-Math.max(0, rightEdge[row] - x) / 13);
+          const light = base + vertical * level + highlight * topLight -
+            sideShade * (1 - .86 * topLight) - underside * bottomShade + bounce;
+          data[pixel] = light + 2;
+          data[pixel + 1] = light;
+          data[pixel + 2] = light - 4;
+          data[pixel + 3] = 255;
+        }
+      }
+      shadeContext.putImageData(surface, 0, 0);
+    }
+
+    function drawEye([x, y, width, height, rotation]) {
+      context.save();
+      context.translate(x, y);
+      context.rotate(rotation);
+      const roundness = Math.min(width, height) * 0.47;
+      const eye = new Path2D();
+      eye.roundRect(-width / 2, -height / 2, width, height, roundness);
+      const fill = context.createLinearGradient(-width / 2, -height * 0.4, width / 2, height * 0.4);
+      fill.addColorStop(0, '#45433e');
+      fill.addColorStop(.34, '#353430');
+      fill.addColorStop(.75, '#2a2925');
+      fill.addColorStop(1, '#22211e');
+
+      const deviceScale = canvas.width / sceneSize;
+      context.shadowColor = 'rgba(28, 24, 18, .5)';
+      context.shadowBlur = 3.3 * deviceScale;
+      context.shadowOffsetX = -0.8 * deviceScale;
+      context.shadowOffsetY = 2.1 * deviceScale;
+      context.fillStyle = fill;
+      context.fill(eye);
+      context.shadowColor = 'transparent';
+      context.clip(eye);
+      const gloss = context.createLinearGradient(0, -height / 2, 0, height / 4);
+      gloss.addColorStop(0, 'rgba(239, 232, 214, .24)');
+      gloss.addColorStop(.44, 'rgba(239, 232, 214, .05)');
+      gloss.addColorStop(1, 'rgba(239, 232, 214, 0)');
+      context.fillStyle = gloss;
+      context.fillRect(-width/2, -height/2, width, height);
+      context.restore();
+    }
+
+    const points = directions.map(([x, y], i) => [
+      160 + x * keys.outline[i], 158 + y * keys.outline[i]
+    ]);
+    const path = outline(points);
+    lightSurface(points, keys.lighting);
+
+    const logoBody = new Path2D(
+      'M 11.8 0.2 C 5.6 0.3 1.8 0.4 0.9 3.0 C 0.2 5.1 0.2 7.1 0.2 8.5' +
+      ' C 0.2 10.4 0.3 12.3 0.9 14 C 1.8 16.6 5.6 16.7 11.8 16.8' +
+      ' C 18.3 16.7 22.2 16.6 23.1 14 C 23.7 12.3 23.8 10.4 23.8 8.5' +
+      ' C 23.8 7.1 23.8 5.1 23.1 3 C 22.2 0.4 18.3 0.3 11.8 0.2 Z'
+    );
+    const playTriangle = new Path2D('M 9.5 4.9 L 15.8 8.5 L 9.5 12.1 Z');
+
+    function progress(from, to, time) {
+      return Math.min(1, Math.max(0, (time - from) / (to - from)));
+    }
+
+    function ease(from, to, time) {
+      const t = progress(from, to, time);
+      return t * t * (3 - 2 * t);
+    }
+
+    function motionAt(seconds) {
+      const entrance = progress(0.54, 0.95, seconds);
+      const exit = ease(3.12, 3.48, seconds);
+      const back = entrance - 1;
+      const pop = 1 + 2.55 * back ** 3 + 1.55 * back ** 2;
+      const look = ease(0.66, 1.18, seconds) * (1 - ease(3.23, 3.77, seconds));
+      const blink = ease(2.12, 2.22, seconds) * (1 - ease(2.23, 2.39, seconds));
+      return {
+        scale: pop * (1 - .16 * exit),
+        opacity: ease(0.54, 0.66, seconds) * (1 - exit),
+        look,
+        blink
+      };
+    }
+
+    function drawLogo({ scale, opacity }) {
+      if (opacity <= 0 || scale <= 0) return;
+      context.save();
+      context.globalAlpha = opacity;
+      context.translate(160, 44 + (1 - scale) * 7);
+      context.scale(scale * 2.65, scale * 2.65);
+      context.translate(-12, -8.5);
+      context.fillStyle = '#ff0033';
+      context.fill(logoBody);
+      context.fillStyle = '#fff';
+      context.fill(playTriangle);
+      context.restore();
+    }
+
+    function draw(seconds) {
+      const motion = motionAt(seconds);
+      const { look, blink } = motion;
+      context.setTransform(canvas.width / sceneSize, 0, 0, canvas.height / sceneSize, 0, 0);
+      context.clearRect(0, 0, sceneSize, sceneSize);
+      drawLogo(motion);
+      context.save();
+      context.translate(160, 180);
+      context.rotate(-0.023 * look);
+      context.scale(1 + .009 * look, 1 - .035 * look);
+      context.translate(-160, -164 + 3.5 * look);
+      context.clip(path);
+      context.fillStyle = '#a49f96';
+      context.fillRect(0, 0, sceneSize, sceneSize);
+      context.drawImage(shade, 0, 0);
+      for (const [x, y, width, height, rotation] of keys.eyes) {
+        drawEye([
+          x - 4 * look,
+          y - 21 * look + 4 * blink,
+          width * (1 + .34 * blink),
+          height * (1 - .82 * blink),
+          rotation,
+        ]);
+      }
+      context.restore();
+    }
+
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let playing = !reducedMotion.matches;
+    let position = reducedMotion.matches ? 1.35 : 0;
+    let last = null;
+    let request = 0;
+
+    function animate(now) {
+      if (last !== null) position = (position + (now - last) / 1000) % duration;
+      last = now;
+      draw(position);
+      request = requestAnimationFrame(animate);
+    }
+
+    function updatePlayback() {
+      const label = playing ? '일시 정지' : '재생';
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
+      toggle.dataset.playing = String(playing);
+      cancelAnimationFrame(request);
+      last = null;
+      if (playing) request = requestAnimationFrame(animate);
+    }
+
+    new ResizeObserver(() => {
+      const width = Math.max(1, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 3)));
+      if (canvas.width !== width) canvas.width = canvas.height = width;
+      draw(position);
+    }).observe(canvas);
+
+    toggle.addEventListener('click', () => {
+      playing = !playing;
+      updatePlayback();
+    });
+    draw(position);
+    updatePlayback();
+  </script>
+</body>
+</html>

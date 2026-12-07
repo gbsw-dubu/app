@@ -1,0 +1,64 @@
+# dubu 프로젝트와 아키텍처
+
+dubu는 클립보드에 복사된 유튜브 음악 모음 영상 URL을 입력으로 받아 Spotify 플레이리스트 결과를 보여 주는 Flutter·Dart 앱이다. Android를 우선 배포한다. 개발 일정은 1일차 기능 구현, 2일차 QA 및 안정화, 3일차 빌드 및 배포다.
+
+- [GitHub 저장소](https://github.com/gbsw-dubu/app)
+- [Figma 디자인](https://www.figma.com/design/JBfpYQZVt42QAOKoqHWu0Y/Untitled?node-id=0-1&t=6weE20drHe3xnFe4-1)
+- [백엔드 API 명세서](https://claude.ai/artifact/GPcDboXDE7ABme1KJGUSit#37c75b6e-c4a1). 현재 링크는 Claude 로그인이 필요해 내용 확인이 보류됐다.
+
+## 개발 환경
+
+초기 설정 검증 환경은 Flutter 3.41.6과 Dart 3.11.4다. Android의 최소 SDK는 Flutter 설정을 따르며 이 환경에서는 API 24다.
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+초기 화면은 API Base URL 없이 시작된다. 연동할 때 백엔드가 제공한 주소를 `flutter run --dart-define='API_BASE_URL=<base-url>'`의 `<base-url>` 자리에 전달한다. `--dart-define` 값은 빌드에 포함되므로 공개 가능한 환경값만 넣는다.
+
+## 디렉터리
+
+```text
+lib/
+├── main.dart
+├── app/
+│   ├── app.dart
+│   ├── router/app_router.dart
+│   └── theme/app_theme.dart
+├── core/
+│   ├── config/app_config.dart
+│   └── network/dio_client.dart
+└── features/
+    ├── home/screens/home_screen.dart
+    └── playlist/screens/playlist_stage_screen.dart
+assets/                  기존 HTML 마스코트 시안 3개
+test/                    시작·라우팅 및 Dio 설정 검사
+docs/                    프로젝트 및 아키텍처 문서
+```
+
+`main.dart`에서 Riverpod의 `ProviderScope`를 설치한다. `app/`은 앱 조립, 인증과 무관한 화면 경로, 테마를 담당한다. 테마는 Flutter Material 3 기본값으로 시작하고 디자인 적용 시 같은 위치에 색상과 타이포그래피를 추가한다. `core/`에는 기능에 공통인 환경 설정과 Dio 인스턴스를 둔다. Dio는 실제로 필요할 때 구성되며, URL이 없거나 형식이 잘못되면 설정 오류를 반환한다. 서비스는 요청 경로를 Base URL 기준의 상대 경로로 전달한다.
+
+홈은 클립보드 접근과 YouTube URL 검증을 담당한다. 확인·진행·결과는 같은 변환 작업의 데이터를 공유하므로 하나의 `playlist` feature로 유지한다. 명세가 확인되면 그 기능 안에 모델, Dio를 사용하는 서비스, 변환 상태와 작업 수명주기를 관리하는 Riverpod provider를 추가한다. 테스트에서는 provider를 재정의해 응답을 대체할 수 있다.
+
+## 화면과 연동 계획
+
+| 경로 | 기능 구현 시 표시할 내용 |
+| --- | --- |
+| `/` | 마스코트, Spotify 변환 버튼, 클립보드 URL 확인 |
+| `/playlist/confirm` | 원본 영상 제목·썸네일, 확인 버튼 |
+| `/playlist/progress` | 마스코트, 진행률과 상태 문구 |
+| `/playlist/result` | 커버, 제목, 곡·가수 목록, Spotify 열기 |
+
+현재 화면은 라우팅 확인용이다. 변환이 완료되면 결과 경로로 이동해 뒤로가기 스택에는 메인 화면만 남긴다. 실제 연동 시 작업 상태가 없는 접근 처리, 중복 요청 방지, 취소 및 재시도 동작을 추가한다.
+
+Flutter는 백엔드에만 변환 데이터를 요청한다. 백엔드는 영상·댓글 분석, 곡 순서 추출, Spotify 매칭·플레이리스트 생성과 진행 상태 반환을 담당한다. 구현에 필요한 HTTP 메서드, 엔드포인트, 인증, 응답 필드, 진행 상태 수신 방식은 백엔드 명세 확인 후 적용한다.
+
+기존 HTML은 마스코트 원본 시안으로 프로젝트에 남겨 두었다. Flutter 번들에 포함하는 시점에 재생 방식과 파일 경로를 함께 결정한다. `dubu-yutube:spotify.html`의 콜론은 Windows 체크아웃에 걸릴 수 있다.
+
+## Android 배포 전 확인
+
+- 릴리스 앱에서 백엔드 통신을 활성화할 때 메인 매니페스트에 `android.permission.INTERNET`을 추가한다. 현재 프로젝트에서는 디버그·프로파일 매니페스트에 선언되어 있다.
+- 패키지 ID는 현재 `com.example.dubu`이고 release 빌드는 debug 서명 설정을 사용한다. 배포 전에 패키지 ID와 릴리스 서명을 확정한다.
