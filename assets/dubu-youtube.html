@@ -249,7 +249,7 @@
       if (opacity <= 0 || scale <= 0) return;
       context.save();
       context.globalAlpha = opacity;
-      context.translate(160, 44 + (1 - scale) * 7);
+      context.translate(160, 28 + (1 - scale) * 7);
       context.scale(scale * 2.65, scale * 2.65);
       context.translate(-12, -8.5);
       context.fillStyle = '#ff0033';
@@ -266,10 +266,6 @@
       context.clearRect(0, 0, sceneSize, sceneSize);
       drawLogo(motion);
       context.save();
-      context.translate(160, 180);
-      context.rotate(-0.023 * look);
-      context.scale(1 + .009 * look, 1 - .035 * look);
-      context.translate(-160, -164 + 3.5 * look);
       context.clip(path);
       context.fillStyle = '#a49f96';
       context.fillRect(0, 0, sceneSize, sceneSize);

@@ -1,7 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/home/screens/home_screen.dart';
+import '../../features/playlist/screens/playlist_confirmation_screen.dart';
+import '../../features/playlist/screens/playlist_progress_screen.dart';
 import '../../features/playlist/screens/playlist_stage_screen.dart';
 
 abstract final class AppRoute {
@@ -18,31 +21,47 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoute.home,
         path: '/',
         builder: (context, state) => HomeScreen(
-          onContinue: (context, link) async {
-            await context.pushNamed<void>(
-              AppRoute.playlistConfirmation,
-              extra: link,
-            );
-          },
+          onContinue: (context, link) =>
+              context.goNamed(AppRoute.playlistConfirmation, extra: link),
         ),
         routes: [
           GoRoute(
             name: AppRoute.playlistConfirmation,
             path: 'playlist/confirm',
-            builder: (context, state) =>
-                const PlaylistStageScreen(title: '플레이리스트 확인'),
+            pageBuilder: (context, state) {
+              final extra = state.extra;
+              final videoUrl = extra is Uri ? extra : null;
+              return _transitionPage(
+                context,
+                state,
+                PlaylistConfirmationScreen(
+                  videoUrl: videoUrl,
+                  onConfirm: () => context.goNamed(
+                    AppRoute.playlistProgress,
+                    extra: videoUrl,
+                  ),
+                  onCancel: () => context.pop(),
+                ),
+              );
+            },
           ),
           GoRoute(
             name: AppRoute.playlistProgress,
             path: 'playlist/progress',
-            builder: (context, state) =>
-                const PlaylistStageScreen(title: '변환 진행'),
+            pageBuilder: (context, state) => _transitionPage(
+              context,
+              state,
+              PlaylistProgressScreen(onBack: () => context.pop()),
+            ),
           ),
           GoRoute(
             name: AppRoute.playlistResult,
             path: 'playlist/result',
-            builder: (context, state) =>
-                const PlaylistStageScreen(title: '변환 결과'),
+            pageBuilder: (context, state) => _transitionPage(
+              context,
+              state,
+              const PlaylistStageScreen(title: '변환 결과'),
+            ),
           ),
         ],
       ),
@@ -51,3 +70,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+CustomTransitionPage<void> _transitionPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name,
+    transitionDuration: reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 260),
+    reverseTransitionDuration: reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 200),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+
+      final progress = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+      return FadeTransition(
+        opacity: progress,
+        child: SlideTransition(
+          position: progress.drive(
+            Tween(begin: const Offset(0.07, 0), end: Offset.zero),
+          ),
+          textDirection: Directionality.of(context),
+          child: child,
+        ),
+      );
+    },
+  );
+}

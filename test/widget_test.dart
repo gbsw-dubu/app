@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:dubu/app/app.dart';
 import 'package:dubu/app/router/app_router.dart';
+import 'package:dubu/features/playlist/providers/youtube_video_preview_provider.dart';
+import 'package:dubu/features/playlist/screens/playlist_confirmation_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,15 +25,23 @@ void main() {
     );
     final router = container.read(appRouterProvider);
     const stages = {
-      AppRoute.playlistConfirmation: '플레이리스트 확인',
-      AppRoute.playlistProgress: '변환 진행',
+      AppRoute.playlistConfirmation: 'YouTube 영상 링크를 복사해 주세요.',
+      AppRoute.playlistProgress: '변환 대기 중',
       AppRoute.playlistResult: '변환 결과',
     };
 
     for (final stage in stages.entries) {
       router.goNamed(stage.key);
       await tester.pumpAndSettle();
-      expect(find.text(stage.value), findsOneWidget);
+      final screen = find.text(stage.value);
+      expect(screen, findsOneWidget);
+      final route = ModalRoute.of(tester.element(screen))!;
+      expect(route.transitionDuration, Duration.zero);
+      expect(route.reverseTransitionDuration, Duration.zero);
+      if (stage.key == AppRoute.playlistConfirmation) {
+        final confirm = find.widgetWithText(FilledButton, '확인');
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      }
     }
 
     await tester.binding.handlePopRoute();
@@ -52,34 +65,392 @@ void main() {
     expect(tester.getRect(button), const Rect.fromLTWH(31, 535, 340, 55));
   });
 
-  testWidgets('Home reads a copied link only when conversion is tapped', (
+  testWidgets('Conversion reads the copied link with reduced motion', (
     tester,
   ) async {
     const copiedLink = 'https://youtu.be/abc_def-123';
     final clipboardCalls = _mockClipboard(tester, () => copiedLink);
     await _openApp(tester);
 
-    for (final state in [
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ]) {
-      tester.binding.handleAppLifecycleStateChanged(state);
-    }
-    await tester.pumpAndSettle();
+    await _returnFromAnotherApp(tester);
     expect(find.byType(AlertDialog), findsNothing);
     expect(clipboardCalls, isEmpty);
 
     await tester.tap(find.text(_convert));
     await tester.pumpAndSettle();
-    final confirmation = find.text('플레이리스트 확인');
+    final confirmation = find.text('이 플레이리스트가 맞나요?');
     expect(confirmation, findsOneWidget);
     final route = GoRouterState.of(tester.element(confirmation));
     expect(route.extra, Uri.parse(copiedLink));
+    expect(find.text(copiedLink), findsOneWidget);
     expect(clipboardCalls, ['Clipboard.getData']);
+
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(find.text(_convert), findsOneWidget);
+
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    final progress = find.text('변환 대기 중');
+    expect(progress, findsOneWidget);
+    expect(
+      GoRouterState.of(tester.element(progress)).extra,
+      Uri.parse(copiedLink),
+    );
+    expect(clipboardCalls, ['Clipboard.getData', 'Clipboard.getData']);
+    expect(find.text('변환을 준비하고 있어요.'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      0,
+    );
+    expect(
+      find.image(
+        const AssetImage('assets/playlist/dubu_youtube_spotify_still.webp'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.widgetWithText(TextButton, '뒤로가기'));
+    await tester.pumpAndSettle();
+    expect(find.text(_convert), findsOneWidget);
+    expect(progress, findsNothing);
+
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    expect(find.text('이 플레이리스트가 맞나요?'), findsOneWidget);
+  });
+
+  testWidgets('Progress plays the local mascot loop with motion enabled', (
+    tester,
+  ) async {
+    await _openApp(tester, disableAnimations: false);
+    final router = ProviderScope.containerOf(
+      tester.element(find.byType(DubuApp)),
+    ).read(appRouterProvider);
+    router.goNamed(AppRoute.playlistProgress);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+
+    const motionAsset = 'assets/playlist/dubu_youtube_spotify.webp';
+    expect(find.image(const AssetImage(motionAsset)), findsOneWidget);
+    final indicator = find.byType(LinearProgressIndicator);
+    expect(tester.widget<LinearProgressIndicator>(indicator).value, isNull);
+
+    await tester.runAsync(() async {
+      final bytes = await rootBundle.load(motionAsset);
+      final codec = await ui.instantiateImageCodec(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+      );
+      try {
+        expect(codec.frameCount, greaterThan(1));
+        expect(codec.repetitionCount, -1);
+        final frame = await codec.getNextFrame();
+        expect(frame.image.width, 480);
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+    });
+  });
+
+  testWidgets('Confirmation slides and fades in and reverses on cancel', (
+    tester,
+  ) async {
+    String? clipboardText;
+    _mockClipboard(tester, () => clipboardText);
+    await _openApp(tester, disableAnimations: false);
+    clipboardText = 'https://youtu.be/abc_def-123';
+
+    final confirmation = find.byType(PlaylistConfirmationScreen);
+    final slide = find.ancestor(
+      of: confirmation,
+      matching: find.byType(SlideTransition),
+    );
+    final fade = find.ancestor(
+      of: confirmation,
+      matching: find.byType(FadeTransition),
+    );
+
+    await tester.tap(find.text(_convert));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      tester.widget<SlideTransition>(slide.first).position.value.dx,
+      greaterThan(0),
+    );
+    expect(
+      tester.widget<FadeTransition>(fade.first).opacity.value,
+      inExclusiveRange(0, 1),
+    );
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      tester.widget<SlideTransition>(slide.first).position.value,
+      Offset.zero,
+    );
+    expect(tester.widget<FadeTransition>(fade.first).opacity.value, 1);
+
+    await tester.tap(find.text('취소'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      tester.widget<SlideTransition>(slide.first).position.value.dx,
+      greaterThan(0),
+    );
+    expect(
+      tester.widget<FadeTransition>(fade.first).opacity.value,
+      inExclusiveRange(0, 1),
+    );
+
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(confirmation, findsNothing);
+    expect(find.text(_convert), findsOneWidget);
+  });
+
+  testWidgets('A newly copied link plays one reaction and returns to idle', (
+    tester,
+  ) async {
+    String? clipboardText;
+    _mockClipboard(tester, () => clipboardText);
+    await _openApp(tester, disableAnimations: false);
+
+    const animation = AssetImage('assets/home/dubu_youtube.webp');
+    final reaction = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.image == animation,
+    );
+    expect(reaction, findsNothing);
+
+    for (final text in [
+      'some plain text',
+      'https://example.com',
+      'https://youtube.com.example.com/watch?v=abc_def-123',
+      'https://www.youtube.com/playlist?list=example',
+    ]) {
+      clipboardText = text;
+      await _returnFromAnotherApp(tester);
+      expect(reaction, findsNothing);
+    }
+
+    clipboardText = 'https://www.youtube.com/watch?v=qF2q5yP0uOk';
+    await _returnFromAnotherApp(tester);
+    expect(reaction, findsOneWidget);
+
+    final image = tester.widget<Image>(reaction);
+    image.frameBuilder!(
+      tester.element(reaction),
+      const SizedBox.shrink(),
+      0,
+      false,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 4300));
+    expect(reaction, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(reaction, findsNothing);
+
+    await _returnFromAnotherApp(tester);
+    expect(reaction, findsNothing);
+
+    clipboardText = 'https://youtu.be/xyz_def-456';
+    await _returnFromAnotherApp(tester);
+    expect(reaction, findsOneWidget);
+  });
+
+  testWidgets(
+    'iOS checks a changed clipboard without a background transition',
+    (tester) async {
+      const channel = MethodChannel('dubu/clipboard');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      int? revision;
+      String? url;
+      final observedRevisions = <int?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'webLink');
+        observedRevisions.add(revision);
+        return url == null ? null : {'revision': revision, 'url': url};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await _openApp(tester, disableAnimations: false);
+      const asset = AssetImage('assets/home/dubu_youtube.webp');
+      final reaction = find.byWidgetPredicate(
+        (widget) => widget is Image && widget.image == asset,
+      );
+      expect(reaction, findsNothing);
+
+      Future<void> pasteboardChanged() async {
+        await messenger.handlePlatformMessage(
+          channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('webLinkChanged'),
+          ),
+          null,
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      for (final invalid in [
+        'https://example.com',
+        'https://youtu.be/short',
+        'https://youtube.com.example.com/watch?v=qF2q5yP0uOk',
+      ]) {
+        revision = (revision ?? 0) + 1;
+        url = invalid;
+        await pasteboardChanged();
+        expect(reaction, findsNothing);
+      }
+
+      revision = 4;
+      url = 'https://www.youtube.com/watch?v=qF2q5yP0uOk';
+      await pasteboardChanged();
+      expect(reaction, findsOneWidget);
+      expect(tester.widget<Image>(reaction).key, const ValueKey<Object>(4));
+
+      revision = 5;
+      url = 'https://youtu.be/xyz_def-456';
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(observedRevisions, contains(5));
+      expect(tester.widget<Image>(reaction).key, const ValueKey<Object>(5));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+  );
+
+  testWidgets('Confirmation loads the video preview for the copied link', (
+    tester,
+  ) async {
+    const videoId = 'abc_def-123';
+    const title = '테스트 영상 이름이 두 줄을 넘어갈 정도로 긴 영상 제목입니다.';
+    const link = 'https://youtu.be/$videoId?si=long-clipboard-share-parameter';
+    final thumbnail = Uri.parse(
+      'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
+    );
+    _provideThumbnail(thumbnail);
+    final pending = Completer<YouTubeVideoPreview>();
+    _mockClipboard(tester, () => link);
+    await _openApp(
+      tester,
+      preview: (id) {
+        expect(id, videoId);
+        return pending.future;
+      },
+    );
+
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    final loading = find.text('영상 정보 불러오는 중…');
+    expect(loading, findsOneWidget);
+    final cover = find.ancestor(of: loading, matching: find.byType(ClipRRect));
+    final coverSize = tester.getSize(cover);
+
+    pending.complete(
+      YouTubeVideoPreview(title: title, thumbnailUrl: thumbnail),
+    );
+    await tester.pumpAndSettle();
+
+    final renderedTitle = tester.widget<Text>(find.text(title));
+    final renderedLink = tester.widget<Text>(find.text(link));
+    expect(renderedTitle.maxLines, 2);
+    expect(renderedTitle.overflow, TextOverflow.ellipsis);
+    expect(renderedLink.maxLines, 1);
+    expect(renderedLink.overflow, TextOverflow.ellipsis);
+    expect(find.text('영상 정보 불러오는 중…'), findsNothing);
+    final image = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image && widget.image == NetworkImage(thumbnail.toString()),
+    );
+    expect(image, findsOneWidget);
+    expect(tester.widget<Image>(image).fit, BoxFit.contain);
+    expect(coverSize.width, coverSize.height);
+    expect(tester.getSize(image), coverSize);
+    final artwork = find.descendant(
+      of: image,
+      matching: find.byType(FittedBox),
+    );
+    expect(tester.getSize(artwork).width, coverSize.width);
+    expect(
+      tester.getSize(artwork).height,
+      closeTo(coverSize.width * 9 / 16, 0.01),
+    );
+    final backdrop = find.descendant(
+      of: image,
+      matching: find.byType(ImageFiltered),
+    );
+    expect(tester.getSize(backdrop), coverSize);
+  });
+
+  testWidgets('Preview errors leave the source link and confirmation usable', (
+    tester,
+  ) async {
+    const link = 'https://youtu.be/abc_def-123';
+    _mockClipboard(tester, () => link);
+    await _openApp(tester, preview: (_) async => throw StateError('offline'));
+
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    expect(find.text('YouTube 영상'), findsOneWidget);
+    expect(find.text('표지와 제목을 불러올 수 없습니다.'), findsOneWidget);
+    expect(find.text(link), findsOneWidget);
+
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('변환 대기 중'), findsOneWidget);
+  });
+
+  testWidgets('A missing cover keeps the video title visible', (tester) async {
+    _mockClipboard(tester, () => 'https://youtu.be/abc_def-123');
+    await _openApp(
+      tester,
+      preview: (_) async => const YouTubeVideoPreview(title: '원본 제목'),
+    );
+
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    expect(find.text('원본 제목'), findsOneWidget);
+    expect(find.text('표지를 불러올 수 없습니다'), findsOneWidget);
+  });
+
+  testWidgets('The title message changes if the only thumbnail also fails', (
+    tester,
+  ) async {
+    final thumbnail = Uri.parse(
+      'https://i.ytimg.com/vi/abc_def-123/title-missing.jpg',
+    );
+    _provideThumbnail(thumbnail);
+    _mockClipboard(tester, () => 'https://youtu.be/abc_def-123');
+    await _openApp(
+      tester,
+      preview: (_) async => YouTubeVideoPreview(thumbnailUrl: thumbnail),
+    );
+
+    await tester.tap(find.text(_convert));
+    await tester.pumpAndSettle();
+    expect(find.text('제목을 불러올 수 없습니다.'), findsOneWidget);
+    final image = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image && widget.image == NetworkImage(thumbnail.toString()),
+    );
+    expect(image, findsOneWidget);
+
+    tester.widget<Image>(image).errorBuilder!(
+      tester.element(image),
+      StateError('Image unavailable'),
+      null,
+    );
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('YouTube 영상'), findsOneWidget);
+    expect(find.text('표지와 제목을 불러올 수 없습니다.'), findsOneWidget);
+    expect(find.text('제목을 불러올 수 없습니다.'), findsNothing);
   });
 
   testWidgets('Clipboard guidance appears below the button and allows retry', (
@@ -101,18 +472,18 @@ void main() {
       tester.getBottomLeft(button).dy + 12,
     );
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.text('플레이리스트 확인'), findsNothing);
+    expect(find.text('이 플레이리스트가 맞나요?'), findsNothing);
 
     clipboardText = 'https://youtube.com.example.com/watch?v=abc_def-123';
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(guidance, findsOneWidget);
-    expect(find.text('플레이리스트 확인'), findsNothing);
+    expect(find.text('이 플레이리스트가 맞나요?'), findsNothing);
 
     clipboardText = 'https://www.youtube.com/watch?v=abc_def-123';
     await tester.tap(button);
     await tester.pumpAndSettle();
-    expect(find.text('플레이리스트 확인'), findsOneWidget);
+    expect(find.text('이 플레이리스트가 맞나요?'), findsOneWidget);
     expect(clipboardCalls, List.filled(3, 'Clipboard.getData'));
 
     await tester.binding.handlePopRoute();
@@ -121,13 +492,58 @@ void main() {
   });
 }
 
-Future<void> _openApp(WidgetTester tester) async {
+void _provideThumbnail(Uri thumbnail) {
+  final key = NetworkImage(thumbnail.toString());
+  final cache = PaintingBinding.instance.imageCache;
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder);
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(480, 360);
+  picture.dispose();
+  cache.putIfAbsent(
+    key,
+    () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image))),
+  );
+  addTearDown(() => cache.evict(key));
+}
+
+Future<void> _openApp(
+  WidgetTester tester, {
+  bool disableAnimations = true,
+  Future<YouTubeVideoPreview> Function(String videoId)? preview,
+}) async {
   tester.platformDispatcher.accessibilityFeaturesTestValue =
-      const FakeAccessibilityFeatures(disableAnimations: true);
+      FakeAccessibilityFeatures(disableAnimations: disableAnimations);
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-  await tester.pumpWidget(const ProviderScope(child: DubuApp()));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        youtubeVideoPreviewProvider.overrideWith(
+          (ref, videoId) =>
+              preview?.call(videoId) ??
+              Future.value(const YouTubeVideoPreview()),
+        ),
+      ],
+      child: const DubuApp(),
+    ),
+  );
   await tester.pumpAndSettle();
+}
+
+Future<void> _returnFromAnotherApp(WidgetTester tester) async {
+  for (final state in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+  await tester.pump();
+  await tester.pump();
 }
 
 List<String> _mockClipboard(WidgetTester tester, String? Function() text) {

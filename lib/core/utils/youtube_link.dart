@@ -5,12 +5,15 @@ const _youtubeHosts = {
   'music.youtube.com',
 };
 
-final _videoIdPattern = RegExp(r'^[A-Za-z0-9_-]+$');
+final _videoIdPattern = RegExp(r'^[A-Za-z0-9_-]{11}$');
 
 Uri? parseYouTubeVideoLink(String text) {
   final uri = Uri.tryParse(text.trim());
-  if (uri == null ||
-      !(uri.isScheme('https') || uri.isScheme('http')) ||
+  return uri != null && youTubeVideoId(uri) != null ? uri : null;
+}
+
+String? youTubeVideoId(Uri uri) {
+  if (!(uri.isScheme('https') || uri.isScheme('http')) ||
       uri.authority.contains('@') ||
       uri.hasPort) {
     return null;
@@ -31,5 +34,5 @@ Uri? parseYouTubeVideoLink(String text) {
   }
 
   if (videoId == null || !_videoIdPattern.hasMatch(videoId)) return null;
-  return uri;
+  return videoId;
 }
