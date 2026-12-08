@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter, TileMode;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +5,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/youtube_link.dart';
 import '../../../shared/widgets/adaptive_page.dart';
 import '../providers/youtube_video_preview_provider.dart';
+import '../widgets/playlist_cover.dart';
 
 class PlaylistConfirmationScreen extends ConsumerStatefulWidget {
   const PlaylistConfirmationScreen({
@@ -64,50 +63,9 @@ class _PlaylistConfirmationScreenState
       ),
     );
     final cover = switch (thumbnail) {
-      Uri url when !missingCover => Image.network(
-        url.toString(),
-        fit: BoxFit.contain,
-        semanticLabel: '원본 영상 썸네일',
-        frameBuilder: (context, child, frame, _) {
-          if (frame == null) return child;
-
-          // Crop the top and bottom padding of YouTube's 4:3 preview image.
-          final artwork = url.path.endsWith('/hqdefault.jpg')
-              ? Center(
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: FittedBox(
-                      fit: BoxFit.cover,
-                      clipBehavior: Clip.hardEdge,
-                      child: SizedBox(width: 480, height: 360, child: child),
-                    ),
-                  ),
-                )
-              : child;
-
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: 14,
-                  sigmaY: 14,
-                  tileMode: TileMode.clamp,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    image: DecorationImage(
-                      image: NetworkImage(url.toString()),
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-              ),
-              artwork,
-            ],
-          );
-        },
-        errorBuilder: (context, error, stackTrace) {
+      Uri url when !missingCover => PlaylistCover(
+        url: url,
+        onError: (context, error, stackTrace) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted ||
                 widget.videoUrl != link ||

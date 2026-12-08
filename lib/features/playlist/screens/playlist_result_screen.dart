@@ -7,6 +7,7 @@ import '../../../shared/widgets/adaptive_page.dart';
 import '../../../shared/widgets/inline_notice.dart';
 import '../../../shared/widgets/spotify_button.dart';
 import '../models/playlist_conversion_result.dart';
+import '../widgets/playlist_cover.dart';
 
 class PlaylistResultScreen extends StatefulWidget {
   const PlaylistResultScreen({
@@ -147,6 +148,8 @@ class _PlaylistResultScreenState extends State<PlaylistResultScreen> {
                   child: _Artwork(
                     url: result.coverUrl,
                     placeholder: Icons.library_music_outlined,
+                    displaySize: layout.artworkSize,
+                    isPlaylistCover: true,
                   ),
                 ),
               ),
@@ -202,6 +205,8 @@ class _PlaylistResultScreenState extends State<PlaylistResultScreen> {
 class _TrackRow extends StatelessWidget {
   const _TrackRow({required this.track});
 
+  static const double _trackArtworkSize = 50;
+
   final PlaylistTrack track;
 
   @override
@@ -209,8 +214,12 @@ class _TrackRow extends StatelessWidget {
     return Row(
       children: [
         SizedBox.square(
-          dimension: 50,
-          child: _Artwork(url: track.coverUrl, placeholder: Icons.music_note),
+          dimension: _trackArtworkSize,
+          child: _Artwork(
+            url: track.coverUrl,
+            placeholder: Icons.music_note,
+            displaySize: _trackArtworkSize,
+          ),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -239,10 +248,20 @@ class _TrackRow extends StatelessWidget {
 }
 
 class _Artwork extends StatelessWidget {
-  const _Artwork({required this.url, required this.placeholder});
+  const _Artwork({
+    required this.url,
+    required this.placeholder,
+    required this.displaySize,
+    this.isPlaylistCover = false,
+  });
 
   final Uri? url;
   final IconData placeholder;
+
+  /// Logical size the artwork is drawn at, used to bound decode resolution.
+  final double displaySize;
+
+  final bool isPlaylistCover;
 
   @override
   Widget build(BuildContext context) {
@@ -251,14 +270,27 @@ class _Artwork extends StatelessWidget {
       child: Center(child: Icon(placeholder, color: Colors.white70)),
     );
     final image = url;
+    // Decode at the drawn resolution instead of the source image's full size so
+    // the cover and 50px track thumbnails do not allocate oversized bitmaps.
+    // Only the width is bounded: with aspect ratio preserved, decoding never
+    // distorts a non-square source the way setting both axes (exact policy) can.
+    final pixels = (displaySize * MediaQuery.devicePixelRatioOf(context))
+        .round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(5),
       child: image == null
           ? fallback
+          : isPlaylistCover
+          ? PlaylistCover(
+              url: image,
+              cacheWidth: pixels,
+              onError: (_, _, _) => fallback,
+            )
           : Image.network(
               image.toString(),
               fit: BoxFit.cover,
               excludeFromSemantics: true,
+              cacheWidth: pixels,
               errorBuilder: (_, _, _) => fallback,
             ),
     );

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -63,9 +62,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   videoUrl: extra is Uri ? extra : null,
                   onBack: () => context.pop(),
                   onComplete: showResult,
-                  onPreviewResult: kDebugMode
-                      ? () => showResult(_previewResult)
-                      : null,
                 ),
               );
             },
@@ -126,19 +122,3 @@ CustomTransitionPage<void> _transitionPage(
     },
   );
 }
-
-const _previewResult = PlaylistConversionResult(
-  title: '플레이리스트 미리보기',
-  tracks: [
-    PlaylistTrack(title: '아침 산책', artist: '예시 아티스트'),
-    PlaylistTrack(title: '창가 자리', artist: '예시 아티스트'),
-    PlaylistTrack(title: '햇살 사이', artist: '예시 아티스트'),
-    PlaylistTrack(title: '늦은 오후', artist: '예시 아티스트'),
-    PlaylistTrack(title: '별이 뜨는 시간', artist: '예시 아티스트'),
-    PlaylistTrack(title: '밤공기', artist: '예시 아티스트'),
-    PlaylistTrack(title: '느린 파도', artist: '예시 아티스트'),
-    PlaylistTrack(title: '달빛 아래', artist: '예시 아티스트'),
-    PlaylistTrack(title: '새벽 편지', artist: '예시 아티스트'),
-    PlaylistTrack(title: '내일의 노래', artist: '예시 아티스트'),
-  ],
-);

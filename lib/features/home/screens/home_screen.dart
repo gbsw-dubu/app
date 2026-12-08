@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/youtube_link.dart';
 import '../../../shared/widgets/adaptive_page.dart';
+import '../../../shared/widgets/animated_mascot.dart';
 import '../../../shared/widgets/inline_notice.dart';
 import '../../../shared/widgets/spotify_button.dart';
 
@@ -43,8 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
       mounted &&
       !_continuing &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-      ModalRoute.of(context)?.isCurrent == true &&
-      !MediaQuery.disableAnimationsOf(context);
+      ModalRoute.of(context)?.isCurrent == true;
 
   @override
   void initState() {
@@ -60,21 +60,12 @@ class _HomeScreenState extends State<HomeScreen> {
             state == AppLifecycleState.paused) {
           _checkOnResume = true;
         } else if (state == AppLifecycleState.resumed) {
-          if (_usesIosClipboard) {
-            _requestClipboardCheck();
-            _clipboardRetry?.cancel();
-            _clipboardRetry = Timer(
-              const Duration(milliseconds: 350),
-              _requestClipboardCheck,
-            );
-          } else {
-            unawaited(_checkClipboardForMotion());
-          }
+          _checkClipboardAfterResume();
         }
       },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_checkClipboardForMotion());
+      if (mounted) _checkClipboardAfterResume();
     });
   }
 
@@ -106,6 +97,19 @@ class _HomeScreenState extends State<HomeScreen> {
             : null;
       default:
         return null;
+    }
+  }
+
+  void _checkClipboardAfterResume() {
+    _requestClipboardCheck();
+    // Android can resume before the foreground window can read its clipboard.
+    _clipboardRetry?.cancel();
+    if (_usesIosClipboard ||
+        (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)) {
+      _clipboardRetry = Timer(
+        const Duration(milliseconds: 350),
+        _requestClipboardCheck,
+      );
     }
   }
 
@@ -144,17 +148,17 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _mascot(double size, bool reducedMotion) {
+  Widget _mascot(double size) {
     final idle = Image.asset(
-      reducedMotion
-          ? 'assets/home/dubu_idle_still.webp'
-          : 'assets/home/dubu_idle.webp',
+      'assets/home/dubu_idle.webp',
       width: size,
       height: size,
       semanticLabel: '두부 마스코트',
     );
     final playback = _youtubePlayback;
-    if (reducedMotion || playback == null) return idle;
+    // The looping mascot repaints every frame; isolate it so the surrounding
+    // layout and text do not repaint with it.
+    if (playback == null) return idle;
 
     // The reaction keeps more of the original canvas so the logo can appear
     // above the mascot at the same scale and center as the cropped idle asset.
@@ -213,8 +217,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-
     return AdaptivePage(
       builder: (context, layout) => SingleChildScrollView(
         padding: EdgeInsets.only(top: layout.topSpacing(177), bottom: 24),
@@ -223,7 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
             width: layout.contentWidth,
             child: Column(
               children: [
-                _mascot(layout.artworkSize, reducedMotion),
+                AnimatedMascot(child: _mascot(layout.artworkSize)),
                 SizedBox(
                   height: layout.short
                       ? 24
