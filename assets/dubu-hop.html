@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>두부의 가벼운 점프</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      min-height: 100dvh;
+      box-sizing: border-box;
+      margin: 0;
+      padding: 16px;
+      background: #050505;
+      font: 1rem system-ui, sans-serif;
+    }
+    main {
+      position: relative;
+      width: min(100%, 740px, calc(100vh - 32px));
+      width: min(100%, 740px, calc(100dvh - 32px));
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+    }
+    button {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 1px solid #444;
+      border-radius: 22px;
+      background: #181818;
+      color: #eaeaea;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { background: #282828; }
+    button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="character" width="640" height="640" role="img" aria-label="눈을 꼭 감고 몸을 위아래로 움직인 뒤 가볍게 한 번 점프하는 두부"></canvas>
+    <button id="replay" type="button">다시 재생</button>
+  </main>
+  <script>
+    const keys = {"lighting": [218.945, -3.955, 57.507, 113.454, 4.169, 0.332, 14.485, 19.713, 42.61, 10.062, 5.879], "outline": [99.997, 100.243, 101.038, 102.388, 104.332, 106.784, 109.436, 111.69, 113.027, 112.464, 110.005, 106.259, 102.141, 98.345, 95.181, 92.69, 90.866, 89.744, 89.193, 89.179, 89.625, 90.505, 91.899, 93.742, 95.865, 97.955, 99.665, 100.861, 101.753, 102.72, 103.958, 105.314, 106.063, 105.569, 103.917, 101.69, 99.476, 97.602, 96.221, 95.381, 95.102, 95.399, 96.289, 97.796, 99.951, 102.766, 106.169, 109.917, 113.416, 115.642, 115.794, 113.901, 110.491, 106.53, 102.769, 99.571, 97.045, 95.192, 93.949, 93.252, 93.109, 93.504, 94.459, 95.938, 97.857, 100.073, 102.513, 105.26, 108.395, 111.796, 114.911, 116.772, 116.644, 114.536, 111.462, 108.193, 105.289, 102.982, 101.323, 100.346]};
+    const sceneSize = 320;
+    const canvas = document.getElementById('character');
+    const context = canvas.getContext('2d');
+    const surface = context.createImageData(sceneSize, sceneSize);
+
+    const directions = keys.outline.map((_, i, points) => {
+      const angle = i * Math.PI * 2 / points.length;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    const upperEdge = new Float32Array(sceneSize);
+    const lowerEdge = new Float32Array(sceneSize);
+    const leftEdge = new Float32Array(sceneSize);
+    const rightEdge = new Float32Array(sceneSize);
+
+    function outline(points) {
+      const path = new Path2D();
+      path.moveTo(...points[0]);
+      const at = i => points[(i + points.length) % points.length];
+      for (let i = 0; i < points.length; i++) {
+        const before = at(i - 1);
+        const from = at(i);
+        const to = at(i + 1);
+        const after = at(i + 2);
+        path.bezierCurveTo(
+          from[0] + (to[0] - before[0]) / 6,
+          from[1] + (to[1] - before[1]) / 6,
+          to[0] - (after[0] - from[0]) / 6,
+          to[1] - (after[1] - from[1]) / 6,
+          to[0], to[1]
+        );
+      }
+      path.closePath();
+      return path;
+    }
+
+    function recordBoundary(a, b, lower, upper, axis) {
+      const other = 1 - axis;
+      const low = Math.ceil(Math.min(a[axis], b[axis]));
+      const high = Math.floor(Math.max(a[axis], b[axis]));
+      const span = b[axis] - a[axis];
+      if (span === 0) return;
+      const slope = (b[other] - a[other]) / span;
+      for (let position = low; position <= high; position++) {
+        const value = a[other] + (position - a[axis]) * slope;
+        lower[position] = Math.min(lower[position], value);
+        upper[position] = Math.max(upper[position], value);
+      }
+    }
+
+    function validRange(values) {
+      const first = values.findIndex(Number.isFinite);
+      const last = values.findLastIndex(Number.isFinite);
+      return [first, last];
+    }
+
+    function lightSurface(points, pitch, shadeContext) {
+      upperEdge.fill(Infinity);
+      lowerEdge.fill(-Infinity);
+      leftEdge.fill(Infinity);
+      rightEdge.fill(-Infinity);
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i];
+        const b = points[(i + 1) % points.length];
+        recordBoundary(a, b, upperEdge, lowerEdge, 0);
+        recordBoundary(a, b, leftEdge, rightEdge, 1);
+      }
+
+      const [base, vertical, side, seam, spread, slant, highlight,
+             neutralTopWidth, underside, bottomWidth, rim] = keys.lighting;
+      const topWidth = neutralTopWidth * (1 - pitch * 2.6);
+      const data = surface.data;
+      data.fill(0);
+      const [firstRow, lastRow] = validRange(leftEdge);
+      const [firstColumn, lastColumn] = validRange(upperEdge);
+      for (let y = firstRow - 3; y <= lastRow + 3; y++) {
+        const row = Math.min(lastRow, Math.max(firstRow, y));
+        const left = Math.max(firstColumn - 3, Math.floor(leftEdge[row] - 5));
+        const right = Math.min(lastColumn + 3, Math.ceil(rightEdge[row] + 5));
+        const level = (y - 160) / 92;
+        const seamAtRow = seam + slant * level;
+        const rimLight = rim * Math.max(0, Math.min(1, 1.12 - level));
+        for (let x = left; x <= right; x++) {
+          const pixel = (y * sceneSize + x) * 4;
+          const column = Math.min(lastColumn, Math.max(firstColumn, x));
+          const fromTop = Math.max(0, y - upperEdge[column]) / topWidth;
+          const fromBottom = Math.max(0, lowerEdge[column] - y) / bottomWidth;
+          const topLight = Math.exp(-fromTop * fromTop);
+          const bottomShade = Math.exp(-fromBottom * fromBottom);
+          const sideShade = side / (1 + Math.exp((x - seamAtRow) / spread));
+          const bounce = rimLight * Math.exp(-Math.max(0, rightEdge[row] - x) / 13);
+          const light = base + vertical * level + highlight * topLight -
+            sideShade * (1 - .86 * topLight) - underside * bottomShade + bounce;
+          data[pixel] = light + 2;
+          data[pixel + 1] = light;
+          data[pixel + 2] = light - 4;
+          data[pixel + 3] = 255;
+        }
+      }
+      shadeContext.putImageData(surface, 0, 0);
+    }
+
+    function drawEye([x, y, width, height, rotation], direction, squint, blink) {
+      context.save();
+      context.translate(x, y);
+      context.rotate(rotation);
+      context.scale(1 + .16 * blink, 1 - .82 * blink);
+
+      // Bend the eye's centerline while keeping its rounded ends and shading.
+      const weight = width;
+      const halfAxis = (height - width) / 2 * (1 - .44 * squint);
+      const bend = width * .65 * squint * direction;
+      const halfHeight = halfAxis + weight / 2;
+      const halfWidth = Math.abs(bend) + weight / 2;
+      const eye = new Path2D();
+      eye.moveTo(-bend, -halfAxis);
+      eye.lineTo(bend, 0);
+      eye.lineTo(-bend, halfAxis);
+      context.lineWidth = weight;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+
+      const fill = context.createLinearGradient(-halfWidth, -halfHeight * .8, halfWidth, halfHeight * .8);
+      fill.addColorStop(0, '#45433e');
+      fill.addColorStop(.34, '#353430');
+      fill.addColorStop(.75, '#2a2925');
+      fill.addColorStop(1, '#22211e');
+
+      const deviceScale = canvas.width / sceneSize;
+      context.shadowColor = 'rgba(28, 24, 18, .5)';
+      context.shadowBlur = 3.3 * deviceScale;
+      context.shadowOffsetX = -0.8 * deviceScale;
+      context.shadowOffsetY = 2.1 * deviceScale;
+      context.strokeStyle = fill;
+      context.stroke(eye);
+
+      context.shadowColor = 'transparent';
+      const gloss = context.createLinearGradient(0, -halfHeight, 0, halfHeight / 2);
+      gloss.addColorStop(0, 'rgba(239, 232, 214, .24)');
+      gloss.addColorStop(.44, 'rgba(239, 232, 214, .05)');
+      gloss.addColorStop(1, 'rgba(239, 232, 214, 0)');
+      context.strokeStyle = gloss;
+      context.stroke(eye);
+      context.restore();
+    }
+
+    const points = directions.map(([x, y], i) => [
+      160 + x * keys.outline[i], 158 + y * keys.outline[i]
+    ]);
+
+    const leftEye = [159.196, 158.721, 15.3, 43.325, .015];
+    const rightEye = [217.5, 155.009, 14.3, 43.3, .015];
+    const silhouetteTop = Math.min(...points.map(([, y]) => y));
+    const floor = Math.max(...points.map(([, y]) => y));
+    const center = 160;
+    const shades = new Map();
+
+    // The top curves away from the camera, while the face sits on the near side.
+    const silhouette = points.map(([x, y]) => {
+      const level = (y - silhouetteTop) / (floor - silhouetteTop);
+      const depth = Math.sin(Math.PI * level) * 36 - (1 - level) * 40;
+      return [x, y, depth];
+    });
+
+    function project(x, y, depth, pitch) {
+      const height = y - floor;
+      const sine = Math.sin(pitch);
+      const cosine = Math.cos(pitch);
+      const depthChange = height * sine + depth * (cosine - 1);
+      const scale = 550 / (550 - depthChange);
+      return [
+        center + (x - center) * scale,
+        floor + (height * cosine - depth * sine) * scale,
+      ];
+    }
+
+    function bodyShade(pitch) {
+      const index = Math.round(pitch * 80);
+      if (!shades.has(index)) {
+        const angle = index / 80;
+        const shade = document.createElement('canvas');
+        shade.width = shade.height = sceneSize;
+        lightSurface(silhouette.map(([x, y, depth]) => project(x, y, depth, angle)),
+          angle, shade.getContext('2d'));
+        shades.set(index, shade);
+      }
+      return shades.get(index);
+    }
+
+    function draw({ pitch = 0, width = 1, height = 1, lift = 0, squint = 0, blink = 0 } = {}) {
+      const scale = canvas.width / sceneSize;
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      context.clearRect(0, 0, sceneSize, sceneSize);
+      context.save();
+      context.translate(center, floor - lift);
+      context.scale(width, height);
+      context.translate(-center, -floor);
+
+      const projected = silhouette.map(([x, y, depth]) => project(x, y, depth, pitch));
+      context.clip(outline(projected));
+      context.fillStyle = '#a49f96';
+      context.fillRect(0, 0, sceneSize, sceneSize);
+      context.drawImage(bodyShade(pitch), 0, 0);
+
+      drawEye([...project(leftEye[0], leftEye[1], 63, pitch), ...leftEye.slice(2)], 1, squint, blink);
+      drawEye([...project(rightEye[0], rightEye[1], 56, pitch), ...rightEye.slice(2)], -1, squint, blink);
+      context.restore();
+    }
+
+    // Time, pitch, width, height, eye expression, and vertical lift before takeoff.
+    const poses = [
+      [0,      0,     1,     1,     0,   0],
+      [125,    0,     1.02,  .97,   1,   0],
+      [340,    0,     .99,   1.01,  1,  14],
+      [570,    0,     1.025, .963,  1,   0],
+      [790,    0,     .989,  1.016, 1,  12],
+      [970,    0,     1.018, .973,  1,   0],
+      [1110,  .105,  1.04,  .932,  1,   0],
+      [1180,  .035,   .984, 1.038, 1,   0],
+      [1385, -.035,   1,    1,     1,   0],
+      [1590,  .025,   .986, 1.022, 1,   0],
+      [1645,  .04,   1.04,  .938,  1,   0],
+      [1750,  0,      .994, 1.008, .75, 0],
+      [1880,  0,      1,    1,     0,   0],
+    ];
+    const duration = poses[poses.length - 1][0];
+    const cycleDuration = duration + 3000;
+    const takeoff = 1180;
+    const landing = 1590;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let elapsed = cycleDuration;
+    let startTime = null;
+    let frame = 0;
+
+    function drawAt(time) {
+      if (time >= duration) {
+        // Keep the jump's neutral body geometry and animate only the eyes.
+        const rest = time - duration;
+        const blink = Math.max(0, 1 - Math.abs(rest - 730) / 145,
+                                  1 - Math.abs(rest - 2480) / 145);
+        draw({ blink });
+        return;
+      }
+
+      const end = poses.findIndex(([at]) => at > time);
+      const [fromTime, ...from] = poses[end - 1];
+      const [toTime, ...to] = poses[end];
+      const progress = (time - fromTime) / (toTime - fromTime);
+      const eased = progress * progress * (3 - 2 * progress);
+      const [pitch, width, height, squint, preparatoryLift] = from.map(
+        (value, i) => value + (to[i] - value) * eased
+      );
+      const air = Math.max(0, Math.min(1, (time - takeoff) / (landing - takeoff)));
+      const lift = preparatoryLift + 4 * 27 * air * (1 - air);
+      draw({ pitch, width, height, lift, squint });
+    }
+
+    function animate(now) {
+      startTime ??= now;
+      elapsed = Math.min(now - startTime, cycleDuration);
+      drawAt(elapsed);
+      if (elapsed < cycleDuration) frame = requestAnimationFrame(animate);
+    }
+
+    function play() {
+      cancelAnimationFrame(frame);
+      startTime = null;
+      elapsed = 0;
+      drawAt(elapsed);
+      frame = requestAnimationFrame(animate);
+    }
+
+    new ResizeObserver(() => {
+      const width = Math.max(1, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 3)));
+      if (canvas.width !== width) canvas.width = canvas.height = width;
+      drawAt(elapsed);
+    }).observe(canvas);
+
+    document.getElementById('replay').addEventListener('click', play);
+    drawAt(elapsed);
+    if (!reducedMotion.matches) play();
+  </script>
+</body>
+</html>

@@ -116,7 +116,7 @@ class PlaylistProgressScreen extends ConsumerWidget {
                       foregroundColor: Colors.white,
                     ),
                     onPressed: onBack,
-                    child: const Text('홈으로 돌아가기'),
+                    child: const Text('뒤로가기'),
                   ),
               ],
             ),

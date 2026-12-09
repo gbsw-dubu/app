@@ -8,6 +8,7 @@ import 'package:dubu/features/playlist/models/playlist_conversion_result.dart';
 import 'package:dubu/features/playlist/providers/playlist_conversion_result_provider.dart';
 import 'package:dubu/features/playlist/providers/youtube_video_preview_provider.dart';
 import 'package:dubu/features/playlist/screens/playlist_confirmation_screen.dart';
+import 'package:dubu/shared/widgets/playlist_artwork_placeholder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -192,6 +193,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('변환 실패 안내'), findsOneWidget);
       expect(tester.widget<LinearProgressIndicator>(indicator).value, 0);
+      final back = find.widgetWithText(TextButton, '뒤로가기');
+      expect(back, findsOneWidget);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+      expect(find.text(_convert), findsOneWidget);
     },
   );
 
@@ -269,7 +275,15 @@ void main() {
     final spotify = find.widgetWithText(FilledButton, 'Spotify로 바로가기');
     expect(tester.widget<FilledButton>(spotify).onPressed, isNotNull);
 
-    await tester.tap(find.byType(BackButton));
+    final back = find.byType(BackButton);
+    expect(
+      find.descendant(
+        of: back,
+        matching: find.byIcon(Icons.arrow_back_ios_new),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(back);
     await tester.pumpAndSettle();
     expect(find.text(_convert), findsOneWidget);
     expect(find.text('변환 대기 중'), findsNothing);
@@ -306,6 +320,16 @@ void main() {
     expect(tester.getSize(artwork).aspectRatio, closeTo(16 / 9, 0.01));
     expect(tester.getSize(background).aspectRatio, 1);
     expect(tester.getCenter(artwork), tester.getCenter(background));
+
+    final image = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.image == provider,
+    );
+    final fallback = tester.widget<Image>(image).errorBuilder!(
+      tester.element(image),
+      StateError('Image unavailable'),
+      null,
+    );
+    expect(fallback, isA<PlaylistArtworkPlaceholder>());
   });
 
   testWidgets(
@@ -325,7 +349,7 @@ void main() {
       expect(find.text(_resultFixture.title), findsOneWidget);
       expect(find.text('10곡'), findsOneWidget);
       final cover = find.ancestor(
-        of: find.byIcon(Icons.library_music_outlined),
+        of: find.byType(PlaylistArtworkPlaceholder).first,
         matching: find.byType(AspectRatio),
       );
       final coverSize = tester.getSize(cover);
@@ -435,7 +459,7 @@ void main() {
         tester,
         () => reads++ == 0 ? null : 'https://youtu.be/qF2q5yP0uOk',
       );
-      await _openApp(tester, disableAnimations: false);
+      await _openApp(tester, disableAnimations: false, settle: false);
 
       final reaction = find.image(
         const AssetImage('assets/home/dubu_youtube.webp'),
@@ -634,7 +658,7 @@ void main() {
     await tester.tap(find.text(_convert));
     await tester.pumpAndSettle();
     expect(find.text('YouTube 영상'), findsOneWidget);
-    expect(find.text('표지와 제목을 불러올 수 없습니다.'), findsOneWidget);
+    expect(find.text('표지와 제목을 불러올 수 없습니다.').hitTestable(), findsOneWidget);
     expect(find.text(link), findsOneWidget);
 
     await tester.tap(find.text('확인'));
@@ -653,7 +677,9 @@ void main() {
     await tester.tap(find.text(_convert));
     await tester.pumpAndSettle();
     expect(find.text('원본 제목'), findsOneWidget);
-    expect(find.text('표지를 불러올 수 없습니다'), findsOneWidget);
+    expect(find.text('표지를 불러올 수 없습니다').hitTestable(), findsOneWidget);
+    expect(find.byType(PlaylistArtworkPlaceholder), findsOneWidget);
+    expect(find.byIcon(Icons.music_note), findsOneWidget);
   });
 
   testWidgets('The title message changes if the only thumbnail also fails', (
@@ -687,7 +713,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('YouTube 영상'), findsOneWidget);
-    expect(find.text('표지와 제목을 불러올 수 없습니다.'), findsOneWidget);
+    expect(find.text('표지와 제목을 불러올 수 없습니다.').hitTestable(), findsOneWidget);
     expect(find.text('제목을 불러올 수 없습니다.'), findsNothing);
   });
 
@@ -821,6 +847,7 @@ void _cacheThumbnail(Object key) {
 Future<void> _openApp(
   WidgetTester tester, {
   bool disableAnimations = true,
+  bool settle = true,
   Future<YouTubeVideoPreview> Function(String videoId)? preview,
   Future<PlaylistConversionResult?> Function(Uri videoUrl)? conversionResult,
   Stream<ConversionJob> Function(Uri videoUrl)? conversionJob,
@@ -849,7 +876,7 @@ Future<void> _openApp(
       child: const DubuApp(),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 /// A job that has just been accepted, matching the backend's 202 response.

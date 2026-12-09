@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/youtube_link.dart';
 import '../../../shared/widgets/adaptive_page.dart';
+import '../../../shared/widgets/playlist_artwork_placeholder.dart';
 import '../providers/youtube_video_preview_provider.dart';
 import '../widgets/playlist_cover.dart';
 
@@ -28,9 +29,8 @@ class _PlaylistConfirmationScreenState
     extends ConsumerState<PlaylistConfirmationScreen> {
   Uri? _failedThumbnail;
 
-  static const _emptyCover = Center(
-    child: Text('표지', style: AppTheme.playlistCoverLabel),
-  );
+  static const _missingPreview = '표지와 제목을 불러올 수 없습니다.';
+  static const _missingCover = '표지를 불러올 수 없습니다';
 
   @override
   void didUpdateWidget(covariant PlaylistConfirmationScreen oldWidget) {
@@ -51,17 +51,10 @@ class _PlaylistConfirmationScreenState
     final missingCover = thumbnail == null || _failedThumbnail == thumbnail;
     final resolvedTitle =
         title ?? (missingCover || isLoading ? 'YouTube 영상' : '제목을 불러올 수 없습니다.');
-    final coverError = Center(
-      child: SingleChildScrollView(
-        primary: false,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: Text(
-          title == null ? '표지와 제목을 불러올 수 없습니다.' : '표지를 불러올 수 없습니다',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.black, fontSize: 16),
-        ),
-      ),
-    );
+    final coverNotice = preview != null && missingCover && !isLoading
+        ? (title == null ? _missingPreview : _missingCover)
+        : null;
+    const placeholder = PlaylistArtworkPlaceholder();
     final cover = switch (thumbnail) {
       Uri url when !missingCover => PlaylistCover(
         url: url,
@@ -74,14 +67,13 @@ class _PlaylistConfirmationScreenState
             }
             setState(() => _failedThumbnail = url);
           });
-          return coverError;
+          return placeholder;
         },
       ),
       _ when isLoading => const Center(
-        child: Text('영상 정보 불러오는 중…', style: TextStyle(color: Colors.black)),
+        child: Text('영상 정보 불러오는 중…', style: AppTheme.playlistSource),
       ),
-      _ when preview != null => coverError,
-      _ => _emptyCover,
+      _ => placeholder,
     };
 
     return AdaptivePage(
@@ -96,7 +88,10 @@ class _PlaylistConfirmationScreenState
                   dimension: layout.artworkSize,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(5),
-                    child: ColoredBox(color: Colors.white, child: cover),
+                    child: ColoredBox(
+                      color: AppTheme.playlistArtworkBackground,
+                      child: cover,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -126,6 +121,30 @@ class _PlaylistConfirmationScreenState
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                             style: AppTheme.playlistSource,
+                          ),
+                        ),
+                      if (preview != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Stack(
+                            alignment: Alignment.topCenter,
+                            children: [
+                              for (final message in [
+                                _missingCover,
+                                _missingPreview,
+                              ])
+                                Visibility(
+                                  visible: coverNotice == message,
+                                  maintainSize: true,
+                                  maintainAnimation: true,
+                                  maintainState: true,
+                                  child: Text(
+                                    message,
+                                    textAlign: TextAlign.center,
+                                    style: AppTheme.playlistSource,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                     ],

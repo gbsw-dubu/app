@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utils/youtube_link.dart';
@@ -11,21 +12,35 @@ import '../../../shared/widgets/animated_mascot.dart';
 import '../../../shared/widgets/inline_notice.dart';
 import '../../../shared/widgets/spotify_button.dart';
 
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.onContinue});
+import '../../leaderboard/models/leaderboard.dart';
+import '../../leaderboard/providers/leaderboard_provider.dart';
+import '../widgets/leaderboard_recommendation.dart';
+
+class HomeScreen extends ConsumerStatefulWidget {
+  const HomeScreen({
+    super.key,
+    required this.onContinue,
+    required this.onLeaderboard,
+  });
 
   final void Function(BuildContext, Uri) onContinue;
 
+  final VoidCallback onLeaderboard;
+
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   static const _missingLink = 'YouTube 영상 링크를 복사해 주세요.';
   static const _clipboardError = '링크를 읽지 못했어요. 다시 시도해 주세요.';
   static const _youtubeMotion = AssetImage('assets/home/dubu_youtube.webp');
   static const _youtubeDuration = Duration(milliseconds: 4400);
   static const _clipboardChannel = MethodChannel('dubu/clipboard');
+  static const _showEmptyRecommendation = bool.fromEnvironment(
+    'SHOW_EMPTY_LEADERBOARD_CARD',
+    defaultValue: kDebugMode,
+  );
 
   late final AppLifecycleListener _lifecycle;
   final _notice = InlineNoticeController();
@@ -36,6 +51,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _checkOnResume = true;
   bool _checkingClipboard = false;
   bool _continuing = false;
+  bool _recommendationDismissed = false;
+  bool _wasBackgrounded = false;
 
   bool get _usesIosClipboard =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
@@ -59,8 +76,16 @@ class _HomeScreenState extends State<HomeScreen> {
         if (state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused) {
           _checkOnResume = true;
+          _wasBackgrounded = true;
         } else if (state == AppLifecycleState.resumed) {
           _checkClipboardAfterResume();
+          if (_wasBackgrounded) {
+            _wasBackgrounded = false;
+            if (_recommendationDismissed) {
+              setState(() => _recommendationDismissed = false);
+            }
+            ref.invalidate(leaderboardProvider(LeaderboardPeriod.day));
+          }
         }
       },
     );
@@ -215,39 +240,96 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _openLeaderboard() {
+    final provider = leaderboardProvider(LeaderboardPeriod.day);
+    final daily = ref.read(provider);
+    if (!daily.isLoading) ref.invalidate(provider);
+    widget.onLeaderboard();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final daily = ref.watch(leaderboardProvider(LeaderboardPeriod.day));
+    final first = daily.value?.where((entry) => entry.rank == 1).firstOrNull;
+    final showCard =
+        !_recommendationDismissed &&
+        (first != null || _showEmptyRecommendation);
+
     return AdaptivePage(
-      builder: (context, layout) => SingleChildScrollView(
-        padding: EdgeInsets.only(top: layout.topSpacing(177), bottom: 24),
-        child: Center(
-          child: SizedBox(
-            width: layout.contentWidth,
-            child: Column(
-              children: [
-                AnimatedMascot(child: _mascot(layout.artworkSize)),
-                SizedBox(
-                  height: layout.short
-                      ? 24
-                      : layout.verticalSpacing(118, minimum: 24),
-                ),
-                SizedBox(
-                  width: double.infinity,
-                  child: SpotifyButton(
-                    label: 'Spotify로 변환하기',
-                    onPressed: _continue,
+      builder: (context, layout) => Stack(
+        fit: StackFit.expand,
+        children: [
+          Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                    top: layout.height < 650
+                        ? layout.topSpacing(120).clamp(56.0, 78.0)
+                        : layout.topSpacing(177),
+                    bottom: 12,
+                  ),
+                  child: Center(
+                    child: SizedBox(
+                      width: layout.contentWidth,
+                      child: Column(
+                        children: [
+                          AnimatedMascot(child: _mascot(layout.artworkSize)),
+                          SizedBox(
+                            height: layout.short
+                                ? 24
+                                : layout.verticalSpacing(118, minimum: 24),
+                          ),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SpotifyButton(
+                              label: 'Spotify로 변환하기',
+                              onPressed: _continue,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          InlineNotice(
+                            controller: _notice,
+                            messages: const [_missingLink, _clipboardError],
+                            style: AppTheme.playlistSource.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                InlineNotice(
-                  controller: _notice,
-                  messages: const [_missingLink, _clipboardError],
-                  style: AppTheme.playlistSource.copyWith(color: Colors.white),
+              ),
+              if (showCard)
+                Padding(
+                  padding: EdgeInsets.only(bottom: layout.short ? 8 : 24),
+                  child: SizedBox(
+                    width: layout.contentWidth.clamp(0.0, 300.0),
+                    child: LeaderboardRecommendation(
+                      playlist: first,
+                      onOpen: _openLeaderboard,
+                      onDismissed: () {
+                        setState(() => _recommendationDismissed = true);
+                      },
+                    ),
+                  ),
                 ),
-              ],
+            ],
+          ),
+          Positioned(
+            top: 8,
+            left: 12,
+            child: IconButton(
+              onPressed: _openLeaderboard,
+              tooltip: '리더보드',
+              icon: const ImageIcon(
+                AssetImage('assets/home/leader_board.png'),
+                color: Colors.white,
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
-  static final light = ThemeData(useMaterial3: true);
+  static final light = ThemeData(
+    useMaterial3: true,
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) => const Icon(Icons.arrow_back_ios_new),
+    ),
+  );
 
   static const screenBackground = Colors.black;
   static const spotifyGreen = Color(0xFF1ED760);
@@ -18,11 +23,6 @@ abstract final class AppTheme {
     fontSize: 30,
     fontWeight: FontWeight.w700,
     height: 1.2,
-  );
-  static const playlistCoverLabel = TextStyle(
-    color: Colors.black,
-    fontSize: 26,
-    fontWeight: FontWeight.w700,
   );
   static const playlistTitle = TextStyle(
     color: Colors.white,

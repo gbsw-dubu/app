@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/adaptive_page.dart';
 import '../../../shared/widgets/inline_notice.dart';
+import '../../../shared/widgets/playlist_artwork_placeholder.dart';
 import '../../../shared/widgets/spotify_button.dart';
 import '../models/playlist_conversion_result.dart';
 import '../widgets/playlist_cover.dart';
@@ -147,7 +148,6 @@ class _PlaylistResultScreenState extends State<PlaylistResultScreen> {
                   aspectRatio: 1,
                   child: _Artwork(
                     url: result.coverUrl,
-                    placeholder: Icons.library_music_outlined,
                     displaySize: layout.artworkSize,
                     isPlaylistCover: true,
                   ),
@@ -215,11 +215,7 @@ class _TrackRow extends StatelessWidget {
       children: [
         SizedBox.square(
           dimension: _trackArtworkSize,
-          child: _Artwork(
-            url: track.coverUrl,
-            placeholder: Icons.music_note,
-            displaySize: _trackArtworkSize,
-          ),
+          child: _Artwork(url: track.coverUrl, displaySize: _trackArtworkSize),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -250,13 +246,11 @@ class _TrackRow extends StatelessWidget {
 class _Artwork extends StatelessWidget {
   const _Artwork({
     required this.url,
-    required this.placeholder,
     required this.displaySize,
     this.isPlaylistCover = false,
   });
 
   final Uri? url;
-  final IconData placeholder;
 
   /// Logical size the artwork is drawn at, used to bound decode resolution.
   final double displaySize;
@@ -265,10 +259,7 @@ class _Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = ColoredBox(
-      color: AppTheme.playlistArtworkBackground,
-      child: Center(child: Icon(placeholder, color: Colors.white70)),
-    );
+    const fallback = PlaylistArtworkPlaceholder();
     final image = url;
     // Decode at the drawn resolution instead of the source image's full size so
     // the cover and 50px track thumbnails do not allocate oversized bitmaps.

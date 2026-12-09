@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/home/screens/home_screen.dart';
+import '../../features/leaderboard/screens/leaderboard_screen.dart';
 import '../../features/playlist/models/playlist_conversion_result.dart';
 import '../../features/playlist/screens/playlist_confirmation_screen.dart';
 import '../../features/playlist/screens/playlist_progress_screen.dart';
@@ -10,6 +11,7 @@ import '../../features/playlist/screens/playlist_result_screen.dart';
 
 abstract final class AppRoute {
   static const home = 'home';
+  static const leaderboard = 'leaderboard';
   static const playlistConfirmation = 'playlist-confirmation';
   static const playlistProgress = 'playlist-progress';
   static const playlistResult = 'playlist-result';
@@ -22,10 +24,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoute.home,
         path: '/',
         builder: (context, state) => HomeScreen(
+          onLeaderboard: () => context.goNamed(AppRoute.leaderboard),
           onContinue: (context, link) =>
               context.goNamed(AppRoute.playlistConfirmation, extra: link),
         ),
         routes: [
+          GoRoute(
+            name: AppRoute.leaderboard,
+            path: 'leaderboard',
+            pageBuilder: (context, state) => _transitionPage(
+              context,
+              state,
+              LeaderboardScreen(onBack: () => context.pop()),
+            ),
+          ),
           GoRoute(
             name: AppRoute.playlistConfirmation,
             path: 'playlist/confirm',
