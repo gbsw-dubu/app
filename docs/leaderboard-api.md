@@ -116,4 +116,4 @@ Accept: application/json
 
 ## 참고
 
-- [기존 YouTube 플리 → Spotify 변환 API 명세서](https://claude.ai/artifact/GPcDboXDE7ABme1KJGUSit#37c75b6e-c4a1)
+- [백엔드 리더보드 API 명세서](https://github.com/gbsw-dubu/backend/blob/main/docs/leaderboard.md)

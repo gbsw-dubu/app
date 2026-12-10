@@ -4,7 +4,7 @@ dubu는 클립보드에 복사된 유튜브 음악 모음 영상 URL을 입력�
 
 - [GitHub 저장소](https://github.com/gbsw-dubu/app)
 - [Figma 디자인](https://www.figma.com/design/JBfpYQZVt42QAOKoqHWu0Y/Untitled?node-id=0-1&t=6weE20drHe3xnFe4-1)
-- [백엔드 API 명세서](https://claude.ai/artifact/GPcDboXDE7ABme1KJGUSit#37c75b6e-c4a1). v0.1 초안.
+- [백엔드 저장소와 실행 안내](https://github.com/gbsw-dubu/backend)
 
 ## 개발 환경
 
